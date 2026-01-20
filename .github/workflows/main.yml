@@ -1,0 +1,80 @@
+name: Download and Add Clang Toolchain
+
+on:
+  workflow_dispatch:
+
+jobs:
+  add-toolchain:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+      
+      - name: Download and extract Clang toolchain
+        run: |
+          echo "Downloading clang-r383902b1 toolchain..."
+          
+          # Use curl with cookie handling for Google's gitiles
+          curl -L -o clang-r383902b1.tar.gz \
+            -H "User-Agent: Mozilla/5.0" \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/225d2925136a2268ac95a97db4e90d33043b18b9/clang-r383902b1.tar.gz"
+          
+          echo "Creating clang-r383902b1 directory..."
+          mkdir -p clang-r383902b1
+          
+          echo "Extracting toolchain..."
+          # Extract and handle potential corruption
+          tar -xzf clang-r383902b1.tar.gz -C clang-r383902b1 2>&1 || true
+          
+          # Verify extraction was successful
+          if [ ! -f "clang-r383902b1/bin/clang" ]; then
+            echo "Error: Extraction failed or incomplete"
+            echo "Trying alternative download method..."
+            
+            # Clean up and try git clone method
+            rm -rf clang-r383902b1 clang-r383902b1.tar.gz
+            
+            # Clone the specific directory using git sparse checkout
+            git clone --depth 1 --filter=blob:none --sparse \
+              https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 temp_clone
+            
+            cd temp_clone
+            git sparse-checkout set clang-r383902b1
+            git checkout 225d2925136a2268ac95a97db4e90d33043b18b9
+            
+            # Move the toolchain directory
+            mv clang-r383902b1 ../
+            cd ..
+            rm -rf temp_clone
+          else
+            echo "Extraction successful via direct download"
+            rm clang-r383902b1.tar.gz
+          fi
+          
+          echo "Toolchain downloaded successfully"
+          ls -la clang-r383902b1/ | head -20
+      
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+      
+      - name: Commit and push toolchain
+        run: |
+          git add clang-r383902b1
+          
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Add clang-r383902b1 toolchain
+            
+            Downloaded from Android prebuilts:
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/225d2925136a2268ac95a97db4e90d33043b18b9/clang-r383902b1.tar.gz"
+            
+            git push
+            echo "Toolchain successfully added and pushed"
+          fi
